@@ -5,6 +5,7 @@ package qpack
 import (
 	"errors"
 	"io"
+	"math/bits"
 )
 
 var errVarintOverflow = errors.New("varint integer overflow")
@@ -56,14 +57,19 @@ func readVarInt(n byte, p []byte) (i uint64, remain []byte, err error) {
 	for len(p) > 0 {
 		b := p[0]
 		p = p[1:]
-		i += uint64(b&127) << m
+		v := uint64(b & 127)
+		if m >= 64 || (m == 63 && v > 1) {
+			return 0, origP, errVarintOverflow
+		}
+		var carry uint64
+		i, carry = bits.Add64(i, v<<m, 0)
+		if carry != 0 {
+			return 0, origP, errVarintOverflow
+		}
 		if b&128 == 0 {
 			return i, p, nil
 		}
 		m += 7
-		if m >= 63 { // TODO: proper overflow check. making this up.
-			return 0, origP, errVarintOverflow
-		}
 	}
 	return 0, origP, io.ErrUnexpectedEOF
 }
